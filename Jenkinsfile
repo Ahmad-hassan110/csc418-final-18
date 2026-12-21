@@ -1,0 +1,83 @@
+pipeline {
+    agent any
+
+    environment {
+        APP_NAME = 'shopcalc-18'
+        IMAGE    = "shopcalc-18:${BUILD_NUMBER}"
+        REG_NO   = 'FA23-BSE-018'
+    }
+
+    options {
+        skipDefaultCheckout()
+        timeout(time: 20, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '5'))
+    }
+
+    triggers {
+        pollSCM('H/2 * * * *')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+        stage('Build') {
+            steps {
+                sh 'mvn -B clean compile'
+            }
+        }
+        stage('Test') {
+            steps {
+                sh 'mvn -B test'
+            }
+            post {
+                always {
+                    junit 'target/surefire-reports/*.xml'
+                }
+            }
+        }
+        stage('Package') {
+            steps {
+                sh 'mvn -B -DskipTests package'
+                archiveArtifacts artifacts: 'target/*.jar', fingerprint: true
+            }
+        }
+        stage('Docker Build') {
+            steps {
+                sh 'docker build -t $IMAGE .'
+            }
+        }
+        stage('Deploy') {
+            steps {
+                sh '''
+                    docker rm -f $APP_NAME || true
+                    docker run -d --name $APP_NAME -p 8018:8080 \
+                      -e REG_NO=$REG_NO $IMAGE
+                '''
+            }
+        }
+        stage('Smoke Test') {
+            steps {
+                sh '''
+                    sleep 5
+                    curl -fsS http://localhost:8018/
+                    curl -fsS "http://localhost:8018/score?x=5" | grep -x 15
+                '''
+            }
+        }
+    }
+
+    post {
+        success {
+            echo "SUCCESS: ${IMAGE} is running on port 8018"
+        }
+        failure {
+            echo 'FAILED: open the red stage and read its log'
+        }
+        always {
+            sh 'docker image prune -f || true'
+        }
+    }
+}
