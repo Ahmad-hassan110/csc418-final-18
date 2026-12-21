@@ -49,6 +49,14 @@ pipeline {
                 sh 'docker build -t $IMAGE .'
             }
         }
+        stage('Approval') {
+            options {
+                timeout(time: 5, unit: 'MINUTES')
+            }
+            steps {
+                input message: "Deploy build #${BUILD_NUMBER} to the server?", ok: 'Deploy'
+            }
+        }
         stage('Deploy') {
             steps {
                 sh '''
@@ -64,6 +72,7 @@ pipeline {
                     sleep 5
                     curl -fsS http://localhost:8018/
                     curl -fsS "http://localhost:8018/score?x=5" | grep -x 15
+                    curl -fsS "http://localhost:8018/score?x=0" | grep -x 5
                 '''
             }
         }
